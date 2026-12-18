@@ -1,6 +1,6 @@
 # Policy-as-code gate, evaluated against `tofu show -json <plan>` output.
 #
-# Deliberately small and high-signal: four rules that encode the non-negotiables this repo already
+# Deliberately small and high-signal: a few rules that encode the non-negotiables this repo already
 # builds in, so a future change that regresses them fails CI. Run in the plan pipeline against a
 # real plan; the unit tests in terraform_test.rego exercise the rules offline.
 package main
@@ -70,5 +70,16 @@ deny contains msg if {
 	labels := m.labels
 	is_object(labels)
 	not labels[required_k8s_label]
+	msg := sprintf("%s is missing required label %q", [rc.address, required_k8s_label])
+}
+
+# A kubernetes_manifest keeps its metadata inside the manifest, as an object rather than a block
+# list, so the rule above never sees one. Here a missing labels map is a violation too: the whole
+# manifest is written by hand, so there is no provider default to excuse it.
+deny contains msg if {
+	some rc in input.resource_changes
+	rc.type == "kubernetes_manifest"
+	manifest := rc.change.after.manifest
+	not manifest.metadata.labels[required_k8s_label]
 	msg := sprintf("%s is missing required label %q", [rc.address, required_k8s_label])
 }

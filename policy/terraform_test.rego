@@ -74,3 +74,15 @@ test_unlabeled_k8s_resource_denied if {
 		{"address": "kubernetes_config_map_v1.x", "type": "kubernetes_config_map_v1", "change": {"after": {"metadata": [{"labels": {"app.kubernetes.io/part-of": "observability"}}]}}},
 	]}
 }
+
+test_labeled_k8s_manifest_passes if {
+	count(deny) == 0 with input as {"resource_changes": [
+		{"address": "kubernetes_manifest.x", "type": "kubernetes_manifest", "change": {"after": {"manifest": {"kind": "ExternalSecret", "metadata": {"labels": {"app.kubernetes.io/managed-by": "opentofu"}}}}}},
+	]}
+}
+
+test_unlabeled_k8s_manifest_denied if {
+	count(deny) > 0 with input as {"resource_changes": [
+		{"address": "kubernetes_manifest.x", "type": "kubernetes_manifest", "change": {"after": {"manifest": {"kind": "ExternalSecret", "metadata": {"name": "x"}}}}},
+	]}
+}
