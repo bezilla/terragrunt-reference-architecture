@@ -129,6 +129,12 @@ unit "switchyard" {
     # api_key_env = "HOSTED_API_KEY" and set external_secret.enabled below.
     upstreams = []
 
+    # No gateway keys yet, so every caller is anonymous and shares this budget. limit_usd is per
+    # replica: two replicas at 5 is 10 a day. Nothing is refused, only flagged in a header.
+    accounts = {
+      budgets = [{ key = "anonymous", limit_usd = 5, period = "24h", action = "warn" }]
+    }
+
     # Off until the External Secrets Operator is installed in the cluster. These are the NAMES of
     # a Secrets Manager entry and a field in it, never a key.
     external_secret = {

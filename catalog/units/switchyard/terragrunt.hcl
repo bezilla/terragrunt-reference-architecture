@@ -71,5 +71,6 @@ inputs = {
   replicas             = values.replicas
   client_namespaces    = values.client_namespaces
   upstreams            = values.upstreams
+  accounts             = values.accounts
   external_secret      = values.external_secret
 }
