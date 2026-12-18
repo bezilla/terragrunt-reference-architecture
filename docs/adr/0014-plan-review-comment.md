@@ -52,3 +52,8 @@ that is down must not block a merge, and a model's opinion must not allow one.
 - **`pull_request_target`**, which would make this work for forks by giving their code the secret.
 - **Reviewing with only the rules when the secret is missing.** The action supports it, but a second
   bot comment should be something the repository's owner turned on.
+
+## The raw plan comment is gone (amendment)
+The raw plan described in the context above is no longer posted, or printed to the job log. Both can
+be read by anyone on a public repository. The `plan` workflow now comments the add/change/destroy
+counts and a link to the run. This review is unchanged: it reads the plan JSON on the runner.

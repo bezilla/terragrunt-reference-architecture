@@ -1,6 +1,9 @@
 name: plan
 
-# Terragrunt plan on PRs, with the plan and an infracost diff posted back as a comment.
+# Terragrunt plan on PRs, with the add/change/destroy counts and a link to the run posted back as a
+# comment. The plan text itself goes nowhere public: on a public repository the comments, the job
+# summary and the job log can all be read by strangers, and a plan holds account ids, policies and
+# state values. To read a plan in full, run `make plan ENV=<env>` with your own credentials.
 # Authenticates to AWS with GitHub OIDC — no long-lived keys. Requires the repository variable
 # AWS_PLAN_ROLE_ARN (Settings > Secrets and variables > Actions > Variables). When it is unset the
 # job skips cleanly with a message rather than failing, so forks work out of the box.
@@ -118,9 +121,6 @@ jobs:
       - name: Terragrunt plan
         if: steps.guard.outputs.enabled == 'true'
         id: plan
-        # shell: bash gives -o pipefail; set it explicitly too so the intent survives
-        # anyone changing the shell. Without it the exit status of the pipeline is
-        # tee's, and a failed terragrunt run reports success.
         shell: bash
         run: |
           set -euo pipefail
@@ -128,7 +128,13 @@ jobs:
           terragrunt stack generate
           # -out is what makes the plan reviewable by the policy gate below. Without a
           # saved plan there is nothing for conftest to read.
-          terragrunt run --all --non-interactive -- plan -out=tofuplan 2>&1 | tee /tmp/plan.txt
+          # The output goes to a file and not the log, which is as public as the pull request. On
+          # a failure, only the error boxes and terragrunt's own error lines are printed.
+          if ! terragrunt run --all --non-interactive -- plan -out=tofuplan >"$RUNNER_TEMP/plan.txt" 2>&1; then
+            grep -E '│|^[0-9:.]+ ERROR ' "$RUNNER_TEMP/plan.txt" || true
+            echo "::error::the plan failed; run it locally for the full output"
+            exit 1
+          fi
 
       - name: Install conftest
         if: steps.guard.outputs.enabled == 'true'
@@ -175,17 +181,35 @@ jobs:
         env:
           INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
         run: |
-          infracost breakdown --path "live/${{ matrix.stack }}" --format table | tee /tmp/cost.txt || true
+          infracost breakdown --path "live/${{ matrix.stack }}" --format table || true
+
+      - name: Count changes
+        if: steps.guard.outputs.enabled == 'true'
+        id: counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # From the plan.json files the policy check wrote. Counted the way tofu counts: a
+          # replacement is one add and one destroy.
+          find "live/${{ matrix.stack }}/.terragrunt-stack" -type f -name plan.json -exec cat {} + | jq -rs '
+            [.[].resource_changes[]? | select(.mode == "managed") | .change.actions] as $a
+            | "add=\([$a[] | select(index("create"))] | length)",
+              "change=\([$a[] | select(index("update"))] | length)",
+              "destroy=\([$a[] | select(index("delete"))] | length)"' | tee -a "$GITHUB_OUTPUT"
 
       - name: Post plan comment
         if: steps.guard.outputs.enabled == 'true'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          STACK: ${{ matrix.stack }}
+          ADD: ${{ steps.counts.outputs.add }}
+          CHANGE: ${{ steps.counts.outputs.change }}
+          DESTROY: ${{ steps.counts.outputs.destroy }}
         with:
           script: |
-            const fs = require('fs');
-            const plan = fs.existsSync('/tmp/plan.txt') ? fs.readFileSync('/tmp/plan.txt','utf8').slice(-60000) : '(no plan output)';
-            const cost = fs.existsSync('/tmp/cost.txt') ? fs.readFileSync('/tmp/cost.txt','utf8') : '(infracost not configured)';
-            const body = `### Plan — \`${{ matrix.stack }}\`\n\n<details><summary>terragrunt run --all plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>\n\n<details><summary>infracost</summary>\n\n\`\`\`\n${cost}\n\`\`\`\n</details>`;
+            const { STACK, ADD, CHANGE, DESTROY } = process.env;
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = `### Plan — \`${STACK}\`\n\n**${ADD} to add, ${CHANGE} to change, ${DESTROY} to destroy.** [Run](${run})`;
             await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
 
       - id: review-guard

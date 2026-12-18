@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format is based on
   `SWITCHYARD_API_KEY` secret and `SWITCHYARD_URL` variable are set. See ADR-0014.
 
 ### Changed
+- The `plan` workflow comments only the add/change/destroy counts and a link to the run, and no longer
+  prints the plan to the job log. Both are public on a public repository. The Infracost table stays
+  in the log and out of the comment.
 - `modules/switchyard` needs Switchyard commit `0f29463` or later. Prices go to the gateway's pricing
   file, because an upstream carrying `rates` is now refused at startup, and synthetic load is turned
   off with `SWITCHYARD_RPS=0` instead of a `postStart` hook. An older image reads that 0 as 12 requests

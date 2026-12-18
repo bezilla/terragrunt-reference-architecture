@@ -211,7 +211,8 @@ Four workflows, all of which skip cleanly (with a message) when their AWS role v
 - **validate** (PR) — `tofu fmt`, `terragrunt hcl fmt`, tflint, trivy, terraform-docs drift,
   gitleaks, offline `run --all validate`, and `make test` (module + policy tests).
 - **plan** (PR) — detects changed stacks, assumes `AWS_PLAN_ROLE_ARN` via OIDC, plans each, checks
-  the plan against the conftest policies, and comments the plan + Infracost diff. With
+  the plan against the conftest policies, and comments the add/change/destroy counts with a link to
+  the run. The plan text is kept out of the comment and the log, which are public. With
   `SWITCHYARD_API_KEY` set, it also comments a plain-English review of what the plan puts at risk.
 - **apply** (merge to `main`) — applies management → staging → prod, each behind a GitHub
   Environment. **You must create these Environments** and put required reviewers on `prod`.
