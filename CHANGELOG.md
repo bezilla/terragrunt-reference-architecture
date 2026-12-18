@@ -15,8 +15,14 @@ All notable changes to this project are documented here. The format is based on
 - A policy rule requiring the managed-by label on `kubernetes_manifest` resources, which the existing
   Kubernetes label rule could not see.
 - The `k8s-namespace` catalog unit accepts optional `labels`.
+- Cost controls in `modules/switchyard`: `accounts` takes gateway keys, teams and budgets, and the AI
+  spend dashboard ships beside the main one. Staging gets a warn-only budget.
 
 ### Changed
+- `modules/switchyard` needs Switchyard commit `0f29463` or later. Prices go to the gateway's pricing
+  file, because an upstream carrying `rates` is now refused at startup, and synthetic load is turned
+  off with `SWITCHYARD_RPS=0` instead of a `postStart` hook. An older image reads that 0 as 12 requests
+  per second. See the amendment to ADR-0013.
 - The `identity` job now allowlists commit trailers instead of matching commit messages
   against a name-based denylist. Only `Signed-off-by` carrying exactly
   `Paul Bezilla <bezilla@protonmail.com>`, `Verified` and `Measured` may appear; every
