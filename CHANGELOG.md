@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format is based on
 - The `k8s-namespace` catalog unit accepts optional `labels`.
 - Cost controls in `modules/switchyard`: `accounts` takes gateway keys, teams and budgets, and the AI
   spend dashboard ships beside the main one. Staging gets a warn-only budget.
+- The `plan` workflow can comment a review of each stack's plan: destroys, IAM changes and public
+  exposure, found by fixed rules and explained by a model through Switchyard. Off until the
+  `SWITCHYARD_API_KEY` secret and `SWITCHYARD_URL` variable are set. See ADR-0014.
 
 ### Changed
 - `modules/switchyard` needs Switchyard commit `0f29463` or later. Prices go to the gateway's pricing

@@ -104,6 +104,7 @@ Everything else has a safe default. These do not:
 | Switchyard image | stack `values` (`switchyard`, staging only) | an image you built and pushed; none is published, and the committed value cannot be pulled. See [the module README](modules/switchyard/README.md) |
 | Datadog keys | `DD_API_KEY` / `DD_APP_KEY` env vars | from Datadog; never committed — read by the datadog-monitors unit |
 | `AWS_PLAN_ROLE_ARN` / `AWS_APPLY_ROLE_ARN` | repo Actions **variables** | ARNs from the `iam-github-oidc` module output; enables the CI pipeline |
+| `SWITCHYARD_API_KEY` / `SWITCHYARD_URL` | repo Actions **secret** / **variable** | optional: a gateway key and base URL for the plan review. See [ADR-0014](docs/adr/0014-plan-review-comment.md) |
 
 ## Repository layout
 
@@ -133,6 +134,7 @@ Each links to its ADR:
 - [State bootstrap outside the stacks](docs/adr/0011-state-bootstrap-outside-the-stacks.md) — a once-per-account lifecycle no `run --all` can reach.
 - [Per-unit AWS provider generation](docs/adr/0012-per-unit-aws-provider-generation.md) — don't hand an AWS provider to units that don't use AWS.
 - [Switchyard, an LLM gateway, on EKS](docs/adr/0013-switchyard-llm-gateway-on-eks.md) — provider keys by reference only, and what replicas mean for a gateway whose state is in memory.
+- [Plan review comment](docs/adr/0014-plan-review-comment.md) — rules find the risks, a model only explains them, and neither is a gate.
 
 Monitoring is shown mid-migration on purpose: the incumbent `datadog-monitors` and the portable OpenTelemetry collector layer run side by side, the export seam letting them coexist rather than forcing a big-bang cutover.
 The retirement criteria for the Datadog unit — and what stays vendor-native on purpose — are in [ADR-0009](docs/adr/0009-otel-collector-and-optional-kafka-bus.md#coexistence-with-the-incumbent-monitoring-amendment).
@@ -209,7 +211,8 @@ Four workflows, all of which skip cleanly (with a message) when their AWS role v
 - **validate** (PR) — `tofu fmt`, `terragrunt hcl fmt`, tflint, trivy, terraform-docs drift,
   gitleaks, offline `run --all validate`, and `make test` (module + policy tests).
 - **plan** (PR) — detects changed stacks, assumes `AWS_PLAN_ROLE_ARN` via OIDC, plans each, checks
-  the plan against the conftest policies, and comments the plan + Infracost diff.
+  the plan against the conftest policies, and comments the plan + Infracost diff. With
+  `SWITCHYARD_API_KEY` set, it also comments a plain-English review of what the plan puts at risk.
 - **apply** (merge to `main`) — applies management → staging → prod, each behind a GitHub
   Environment. **You must create these Environments** and put required reviewers on `prod`.
   It assumes each account is already bootstrapped; it never creates a state bucket itself.
