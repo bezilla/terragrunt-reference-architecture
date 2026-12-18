@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format is based on
   down, and cannot be completed. Trailers are read with
   `git interpret-trailers --parse`, git's own definition, because a `^Key:` regex would
   reject this repository's own commit prose: 20 distinct `Key: Value` shapes appear
-  across its 73 commits (`docs:`, `chore:`, `ci:`, `test:`, `once:`, `zone:`, `cannot:`
+  across its commits (`docs:`, `chore:`, `ci:`, `test:`, `once:`, `zone:`, `cannot:`
   and more) and not one of them is a trailer.
 - The job now also checks annotated tags — tagger identity and annotation body against
   the same allowlist. `v0.1.0` passes as it stands; nothing inspected it before.
@@ -22,15 +22,19 @@ All notable changes to this project are documented here. The format is based on
   fallbacks, plus `refs/tags`. `refs/pull/N/head` stays out of reach — eight of them
   exist here and several carry a dependency bot's identity that appears on no branch
   and no tag. Both fallback paths were exercised directly for the first time: each
-  expands to all 66 reachable commits, and each still refuses a bad commit.
+  expanded to every commit reachable at the time (66), and each still refuses a bad commit.
 - The commit identity and trailer policy documentation was consolidated into
   CONTRIBUTING.md and reworded. The separate policy document was removed; its content
   lives in CONTRIBUTING.md unchanged in substance. No gate, workflow or hook changed
   behaviour.
-
-**History was not rewritten.** No force push, no retag. Both the old and the new job
-were run over all 66 commits reachable from `af7ae95` first: old accepted 66 / rejected
-0, new accepted 66 / rejected 0, disagreements 0.
+- Before the `identity` job changed, the old and the new job were both run over all 66
+  commits then reachable from what is now `af7ae95`: old accepted 66 / rejected 0, new
+  accepted 66 / rejected 0, disagreements 0. That change needed no force push and no retag.
+- History was rewritten later, on 2026-12-18, to reword prose in early commits: comments,
+  variable descriptions, docs and five commit messages. No resource or module behaviour
+  changed. Every commit hash from the first reworded commit onward is new, `v0.1.0` points
+  at its rewritten commit, and one commit left empty was dropped, so `af7ae95` now reaches
+  65 commits. Clones made before that date need a fresh clone or a hard reset.
 - The `state-backend` bootstrap moved out of the generated stacks into per-account unit directories
   at `live/<account>/<region>/bootstrap/state-backend`, with an explicit local backend pinned
   outside `.terragrunt-stack`. No `terragrunt run --all` — plan, apply, destroy or the weekly drift

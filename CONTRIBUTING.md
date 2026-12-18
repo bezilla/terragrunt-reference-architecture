@@ -69,7 +69,7 @@ key must be allowlisted. Same words, two outcomes, decided by what comes after.
 
 The gate reads trailers with `git interpret-trailers --parse` — git's own definition.
 A `^Key:` regex would be simpler and would reject this repository's own commit prose:
-**20 distinct `Key: Value` shapes appear in these messages across 73 commits and not
+**20 distinct `Key: Value` shapes appear in this repository's commit messages and not
 one of them is a trailer** — `docs:`, `chore:`, `ci:`, `test:`, `cannot:`, `does:`,
 `it:`, `once:`, `zone:`, `policy:`, `telemetry:`, `diagram:` and more.
 
