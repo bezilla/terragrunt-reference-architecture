@@ -43,4 +43,5 @@ PROV
 }
 inputs = {
   namespace = values.namespace
+  labels    = try(values.labels, {})
 }
