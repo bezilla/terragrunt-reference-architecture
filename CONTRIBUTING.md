@@ -97,7 +97,7 @@ make identity   # run the gate over all of this repository's history
 `.githooks/pre-push` catches a bad commit *before* it becomes permanent; the `identity`
 job in `.github/workflows/validate.yml` runs whether or not anyone remembered
 `make init`. Identity is baked into the commit hash and `refs/pull/N/head` is
-permanent — there are eight here — so catching it locally is not a convenience.
+permanent, so catching it locally is not a convenience.
 
 The `identity` job checks out at `fetch-depth: 0`, because the default shallow clone
 would leave the base of the range absent locally and the walk would silently check
@@ -109,7 +109,7 @@ commit reachable from the head, which checks more than the range and never less.
 are enumerated from `refs/tags` directly, since they are not part of a push range.
 
 **`refs/pull/N/head` is out of scope and stays that way.** GitHub keeps a permanent
-copy of every pull request head there — this repository has eight — and several carry a
+copy of every pull request head there, and several carry a
 dependency bot's identity. That identity exists on no branch and no tag here. A gate
 that flags a commit nobody authored and nobody can remove is a gate that cannot be
 satisfied, and a gate that cannot be satisfied gets switched off.

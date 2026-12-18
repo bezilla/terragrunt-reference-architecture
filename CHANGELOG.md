@@ -19,8 +19,8 @@ All notable changes to this project are documented here. The format is based on
 - The job now also checks annotated tags — tagger identity and annotation body against
   the same allowlist. `v0.1.0` passes as it stands; nothing inspected it before.
 - Scope is unchanged: the pushed range with its all-zero-base and non-ancestor-base
-  fallbacks, plus `refs/tags`. `refs/pull/N/head` stays out of reach — eight of them
-  exist here and several carry a dependency bot's identity that appears on no branch
+  fallbacks, plus `refs/tags`. `refs/pull/N/head` stays out of reach: GitHub
+  keeps them permanently, and several carry a dependency bot's identity that appears on no branch
   and no tag. Both fallback paths were exercised directly for the first time: each
   expanded to every commit reachable at the time (66), and each still refuses a bad commit.
 - The commit identity and trailer policy documentation was consolidated into

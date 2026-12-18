@@ -16,7 +16,7 @@
 # Why this file exists at all. Until now this repository's only gate was the
 # `identity` job in .github/workflows/validate.yml, which by definition runs
 # AFTER a commit already exists on a remote. Identity is baked into the commit
-# hash and GitHub keeps refs/pull/N/head forever -- there are eight here -- so
+# hash and GitHub keeps refs/pull/N/head forever, so
 # "after" is sometimes too late to fix cleanly. This is the copy that catches it
 # first; the job is the copy nobody can forget to install.
 #
