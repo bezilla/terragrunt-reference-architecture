@@ -18,6 +18,11 @@ name: plan
 #   }
 #
 # The iam-github-oidc module provisions exactly this role — set AWS_PLAN_ROLE_ARN to its output.
+#
+# Optionally, a second comment says what is risky in the plan: destroys, IAM changes and public
+# exposure, found by fixed rules and explained by a model behind a Switchyard gateway. It needs the
+# secret SWITCHYARD_API_KEY and the variable SWITCHYARD_URL, and skips with a message without them.
+# See docs/adr/0014.
 
 on:
   pull_request:
@@ -182,3 +187,38 @@ jobs:
             const cost = fs.existsSync('/tmp/cost.txt') ? fs.readFileSync('/tmp/cost.txt','utf8') : '(infracost not configured)';
             const body = `### Plan — \`${{ matrix.stack }}\`\n\n<details><summary>terragrunt run --all plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>\n\n<details><summary>infracost</summary>\n\n\`\`\`\n${cost}\n\`\`\`\n</details>`;
             await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
+
+      - id: review-guard
+        name: Check plan review is configured
+        shell: bash
+        env:
+          # Whether the key exists, not the key: this step has no use for it.
+          HAS_KEY: ${{ secrets.SWITCHYARD_API_KEY != '' }}
+          SWITCHYARD_URL: ${{ vars.SWITCHYARD_URL }}
+          PLANNED: ${{ steps.guard.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          enabled=false
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "The secret SWITCHYARD_API_KEY is not set — skipping the plan review (configure it to enable)."
+          elif [ -z "$SWITCHYARD_URL" ]; then
+            echo "The variable SWITCHYARD_URL is not set — skipping the plan review (configure it to enable)."
+          elif [ "$PLANNED" != "true" ]; then
+            echo "No plan was made for this stack, so there is nothing to review."
+          else
+            enabled=true
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+
+      # Reads the plan.json files the policy check wrote. They hold state in the clear, so the review
+      # happens in this job instead of passing them to another one as an artifact.
+      - name: Review the plan
+        if: steps.review-guard.outputs.enabled == 'true'
+        # Advice, not a gate. The policy check above is the gate, and it has already passed.
+        continue-on-error: true
+        uses: bezilla/switchyard/actions/plan-review@ddeb1b453c06a21c6b8cdd4496dcb373491d124b # main, not in a release yet
+        with:
+          plans: live/${{ matrix.stack }}/.terragrunt-stack
+          name: ${{ matrix.stack }}
+          endpoint: ${{ vars.SWITCHYARD_URL }}
+          api-key: ${{ secrets.SWITCHYARD_API_KEY }}
