@@ -101,3 +101,44 @@ unit "observability" {
     kafka      = { enabled = false }
   }
 }
+
+unit "namespace_switchyard" {
+  source = "${get_repo_root()}/catalog/units/k8s-namespace"
+  path   = "namespace-switchyard"
+  values = {
+    namespace = "switchyard"
+    labels    = { "pod-security.kubernetes.io/enforce" = "restricted" }
+  }
+}
+
+# LLM gateway. Staging only: it routes to simulated providers until you give it a real one, and it
+# is a demonstration of routing rather than a production gateway. See docs/adr/0013.
+#
+# `image` is a placeholder that cannot be pulled. No image is published, so build and push your own
+# before applying; until then this unit fails its rollout, and the apply workflow stops short of
+# prod when staging fails.
+unit "switchyard" {
+  source = "${get_repo_root()}/catalog/units/switchyard"
+  path   = "switchyard"
+  values = {
+    image             = "registry.example.com/platform/switchyard:replace-me"
+    replicas          = 2
+    client_namespaces = ["web"]
+
+    # Simulated providers only. To add a real one, list it here with
+    # api_key_env = "HOSTED_API_KEY" and set external_secret.enabled below.
+    upstreams = []
+
+    # Off until the External Secrets Operator is installed in the cluster. These are the NAMES of
+    # a Secrets Manager entry and a field in it, never a key.
+    external_secret = {
+      enabled = false
+      keys = {
+        HOSTED_API_KEY = {
+          remote_key = "staging/switchyard/provider-keys"
+          property   = "hosted"
+        }
+      }
+    }
+  }
+}
