@@ -1,34 +1,17 @@
 locals {
-  # v0.2.0 cannot be started with its load generator off: SWITCHYARD_RPS=0 is read as "unset" and
-  # becomes 12, and any positive rate, however small, still fires every two seconds. Only the admin
-  # API can pause it, so when no synthetic traffic is wanted the pod starts at a rate that sends
-  # nothing for two seconds and a postStart hook pauses it inside that window. At most one synthetic
-  # request gets out per pod start. The hook failing kills the container, which is the right way
-  # round: the alternative is a gateway quietly sending billable traffic.
-  synthetic_paused  = var.synthetic_rps == 0
-  startup_rps       = local.synthetic_paused ? "0.000001" : tostring(var.synthetic_rps)
-  pause_load_script = <<-EOT
-    i=0
-    until wget -q -T 2 -O /dev/null --header 'content-type: application/json' \
-      --post-data '{"rps":0}' http://127.0.0.1:${local.port}/admin/traffic; do
-      i=$((i+1))
-      [ "$i" -ge 50 ] && exit 1
-      sleep 0.1
-    done
-  EOT
-
   env = merge(
     {
       SWITCHYARD_POLICY = var.routing_policy
-      SWITCHYARD_RPS    = local.startup_rps
+      SWITCHYARD_RPS    = tostring(var.synthetic_rps)
     },
-    local.upstreams_enabled ? { SWITCHYARD_UPSTREAMS = "@/etc/switchyard/upstreams/upstreams.json" } : {},
+    { for name, file in local.config_files : name => "@/etc/switchyard/config/${file}" },
     var.otlp_http_endpoint == null ? {} : { OTEL_EXPORTER_OTLP_ENDPOINT = var.otlp_http_endpoint },
     var.extra_env,
   )
 
   secret_env    = var.external_secret.enabled ? keys(var.external_secret.keys) : []
-  required_keys = distinct([for u in var.upstreams : u.api_key_env if u.api_key_env != null])
+  billable_keys = [for u in var.upstreams : u.api_key_env if u.api_key_env != null]
+  gateway_keys  = [for k in var.accounts.keys : k.key_env if k.key_env != null]
 }
 
 resource "kubernetes_deployment_v1" "switchyard" {
@@ -52,9 +35,9 @@ resource "kubernetes_deployment_v1" "switchyard" {
     template {
       metadata {
         labels = local.common_labels
-        # The gateway reads its upstreams once, at start. Without this a config change would update
-        # the ConfigMap and leave every running pod routing on the old one.
-        annotations = { "checksum/upstreams" = sha256(local.upstreams_json) }
+        # The gateway reads its config once, at start. Without this a change would update the
+        # ConfigMap and leave every running pod on the old upstreams, prices and budgets.
+        annotations = { "checksum/config" = sha256(jsonencode(local.config)) }
       }
       spec {
         service_account_name             = kubernetes_service_account_v1.switchyard.metadata[0].name
@@ -149,12 +132,6 @@ resource "kubernetes_deployment_v1" "switchyard" {
           }
 
           lifecycle {
-            dynamic "post_start" {
-              for_each = local.synthetic_paused ? [1] : []
-              content {
-                exec { command = ["/bin/sh", "-c", local.pause_load_script] }
-              }
-            }
             # Endpoint removal and SIGTERM race. Waiting first lets the Service stop sending before
             # the listener closes; the gateway then gives open streams ten seconds to finish.
             pre_stop {
@@ -163,19 +140,19 @@ resource "kubernetes_deployment_v1" "switchyard" {
           }
 
           dynamic "volume_mount" {
-            for_each = kubernetes_config_map_v1.upstreams
+            for_each = kubernetes_config_map_v1.config
             content {
-              name       = "upstreams"
-              mount_path = "/etc/switchyard/upstreams"
+              name       = "config"
+              mount_path = "/etc/switchyard/config"
               read_only  = true
             }
           }
         }
 
         dynamic "volume" {
-          for_each = kubernetes_config_map_v1.upstreams
+          for_each = kubernetes_config_map_v1.config
           content {
-            name = "upstreams"
+            name = "config"
             config_map { name = volume.value.metadata[0].name }
           }
         }
@@ -185,12 +162,16 @@ resource "kubernetes_deployment_v1" "switchyard" {
 
   lifecycle {
     precondition {
-      condition     = length(setsubtract(local.required_keys, local.secret_env)) == 0
-      error_message = "Every upstream api_key_env must be a key of external_secret.keys with external_secret.enabled = true, or the gateway refuses to start."
+      condition     = length(setsubtract(concat(local.billable_keys, local.gateway_keys), local.secret_env)) == 0
+      error_message = "Every upstream api_key_env and accounts key_env must be a key of external_secret.keys with external_secret.enabled = true, or the gateway refuses to start."
     }
     precondition {
-      condition     = local.synthetic_paused || length(local.required_keys) == 0
+      condition     = var.synthetic_rps == 0 || length(local.billable_keys) == 0
       error_message = "synthetic_rps must be 0 when an upstream has an api_key_env: synthetic traffic would be sent to, and billed by, a real provider."
+    }
+    precondition {
+      condition     = !var.accounts.require_key || !contains(var.accounts.budgets[*].action, "reject") || length(local.priced) == length(var.upstreams)
+      error_message = "With require_key and a budget that rejects, every upstream needs rates (0 for free): the gateway refuses to start on a limit that cannot count some of the spending."
     }
   }
 

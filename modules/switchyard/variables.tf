@@ -74,8 +74,9 @@ variable "routing_policy" {
 variable "synthetic_rps" {
   description = <<-EOT
     Requests per second, PER REPLICA, from Switchyard's built-in load generator. 0 (the default)
-    pauses it. Raise it only to watch the dashboards move on simulated providers: the generator
-    routes like any caller, so it is refused when an upstream has an API key that could be billed.
+    sends none, on an image new enough to honour it (see the README). Raise it only to watch the
+    dashboards move on simulated providers: the generator routes like any caller, so it is refused
+    when an upstream has an API key that could be billed.
   EOT
   type        = number
   default     = 0
@@ -93,7 +94,9 @@ variable "upstreams" {
     ones. Field names match the gateway's own upstreams file. api_key_env names the environment
     variable holding the bearer token, which must be a key of external_secret.keys; there is
     nowhere to put the token itself. Lower priority is tried first; the simulated providers sit at
-    10, 20 and 30. max_concurrent is per replica, and unset means uncapped.
+    10, 20 and 30. max_concurrent is per replica, and unset means uncapped. rates is what the model
+    costs in US dollars, with an optional note of where and when you read it; it is rendered into
+    the gateway's pricing file. Write 0 for free: unset means unpriced, which no budget can count.
   EOT
   type = list(object({
     name           = string
@@ -108,6 +111,8 @@ variable "upstreams" {
     rates = optional(object({
       prompt_usd_per_mtok     = number
       completion_usd_per_mtok = number
+      source                  = optional(string)
+      as_of                   = optional(string)
     }))
   }))
   default  = []
@@ -126,9 +131,58 @@ variable "upstreams" {
   }
 }
 
+variable "accounts" {
+  description = <<-EOT
+    Gateway keys, and what they may spend. Each key has a name and a team, and is given as the
+    sha256 of a long random key or as key_env, the environment variable holding it, which must be a
+    key of external_secret.keys. A budget limits one key or one team per period (a duration such as
+    "24h", or "month") and either warns or rejects. Limits are PER REPLICA and reset when a pod
+    restarts: divide what you mean by the replica count. Without require_key a caller avoids every
+    budget by leaving its key out; with it, /admin/* and /metrics are still open.
+  EOT
+  type = object({
+    require_key = optional(bool, false)
+    keys = optional(list(object({
+      name    = string
+      team    = string
+      sha256  = optional(string)
+      key_env = optional(string)
+    })), [])
+    budgets = optional(list(object({
+      key       = optional(string)
+      team      = optional(string)
+      limit_usd = number
+      period    = string
+      action    = string
+      warn_at   = optional(number)
+    })), [])
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for k in var.accounts.keys : (k.sha256 == null) != (k.key_env == null) && (k.sha256 == null || can(regex("^[0-9a-fA-F]{64}$", k.sha256)))
+    ])
+    error_message = "Each accounts key needs exactly one of sha256 (64 hex characters) and key_env."
+  }
+
+  validation {
+    condition     = !var.accounts.require_key || length(var.accounts.keys) > 0
+    error_message = "accounts.require_key with no keys would refuse every caller."
+  }
+
+  validation {
+    condition = alltrue([
+      for b in var.accounts.budgets : (b.key == null) != (b.team == null) && contains(["warn", "reject"], b.action) && b.limit_usd > 0
+    ])
+    error_message = "Each budget needs exactly one of key and team, a limit_usd above 0, and an action of warn or reject."
+  }
+}
+
 variable "external_secret" {
   description = <<-EOT
-    Provider API keys, synced from AWS Secrets Manager by the External Secrets Operator. DEFAULT
+    Provider API keys and gateway keys, synced from AWS Secrets Manager by the External Secrets Operator. DEFAULT
     OFF, because the operator and its CRDs must be installed before this can even be planned. keys
     maps an environment variable name to WHERE its value lives (secret name or ARN, and optionally
     a JSON property), never to the value, so no key passes through a plan or state.
@@ -171,7 +225,7 @@ variable "otlp_http_endpoint" {
 }
 
 variable "client_namespaces" {
-  description = "Namespaces allowed to call the gateway, besides its own and the monitoring namespace. The API has no authentication, so this list is the access control."
+  description = "Namespaces allowed to call the gateway, besides its own and the monitoring namespace. Gateway keys (accounts) do not cover /admin or /metrics, so this list is the only access control those have."
   type        = list(string)
   default     = []
   nullable    = false

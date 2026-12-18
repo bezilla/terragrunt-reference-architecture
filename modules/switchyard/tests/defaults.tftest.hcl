@@ -11,12 +11,12 @@ variables {
 run "defaults_need_no_keys_and_no_operator" {
   command = plan
   assert {
-    condition     = length(kubernetes_manifest.provider_keys) == 0 && length(kubernetes_config_map_v1.upstreams) == 0
-    error_message = "With no upstreams there must be no ExternalSecret: a first plan has to work before the operator's CRDs exist."
+    condition     = length(kubernetes_manifest.provider_keys) == 0 && length(kubernetes_config_map_v1.config) == 0
+    error_message = "With nothing configured there must be no ExternalSecret: a first plan has to work before the operator's CRDs exist."
   }
   assert {
     condition     = kubernetes_service_v1.switchyard.spec[0].type == "ClusterIP"
-    error_message = "The gateway is unauthenticated and must never be exposed outside the cluster."
+    error_message = "Nothing protects /admin, so the gateway must never be exposed outside the cluster."
   }
 }
 
@@ -42,26 +42,11 @@ run "pod_is_hardened" {
   }
 }
 
-run "synthetic_traffic_is_paused_by_default" {
+run "synthetic_traffic_is_off_by_default" {
   command = plan
   assert {
-    condition     = length(kubernetes_deployment_v1.switchyard.spec[0].template[0].spec[0].container[0].lifecycle[0].post_start) == 1
-    error_message = "The load generator cannot be started at zero, so the default must pause it through the admin API."
-  }
-  assert {
-    condition     = !contains(["0", ""], one([for e in kubernetes_deployment_v1.switchyard.spec[0].template[0].spec[0].container[0].env : e.value if e.name == "SWITCHYARD_RPS"]))
-    error_message = "SWITCHYARD_RPS=0 means 12 requests per second to the gateway; it must never be what the pod starts with."
-  }
-}
-
-run "synthetic_traffic_can_be_turned_on_for_a_demo" {
-  command = plan
-  variables {
-    synthetic_rps = 10
-  }
-  assert {
-    condition     = length(kubernetes_deployment_v1.switchyard.spec[0].template[0].spec[0].container[0].lifecycle[0].post_start) == 0
-    error_message = "Asking for synthetic traffic must not also install the hook that pauses it."
+    condition     = one([for e in kubernetes_deployment_v1.switchyard.spec[0].template[0].spec[0].container[0].env : e.value if e.name == "SWITCHYARD_RPS"]) == "0"
+    error_message = "SWITCHYARD_RPS must be set to 0 explicitly: left out, the gateway generates traffic."
   }
 }
 
@@ -101,7 +86,7 @@ run "keys_are_passed_by_reference_only" {
     error_message = "The pod must read the key from the Secret the ExternalSecret produces."
   }
   assert {
-    condition     = !can(regex("null", kubernetes_config_map_v1.upstreams[0].data["upstreams.json"]))
+    condition     = !can(regex("null", kubernetes_config_map_v1.config[0].data["upstreams.json"]))
     error_message = "Unset upstream fields must be omitted: the gateway rejects a null duration."
   }
 }
@@ -131,6 +116,81 @@ run "a_simulated_provider_name_cannot_be_reused" {
   expect_failures = [var.upstreams]
 }
 
+run "prices_go_in_the_pricing_file_and_not_on_the_upstream" {
+  command = plan
+  variables {
+    upstreams = [
+      { name = "hosted", base_url = "https://llm.example.com/v1", model = "example-model", rates = { prompt_usd_per_mtok = 1, completion_usd_per_mtok = 4 } },
+      { name = "unpriced", base_url = "https://llm.example.com/v1", model = "other-model" },
+    ]
+  }
+  assert {
+    condition     = !strcontains(kubernetes_config_map_v1.config[0].data["upstreams.json"], "rates")
+    error_message = "The gateway refuses to start on an upstream that carries rates."
+  }
+  assert {
+    condition     = kubernetes_config_map_v1.config[0].data["pricing.json"] == jsonencode([{ provider = "hosted", model = "example-model", prompt_usd_per_mtok = 1, completion_usd_per_mtok = 4 }])
+    error_message = "Each priced upstream must have one pricing entry, and an unpriced one must not be reported as free."
+  }
+  assert {
+    condition = alltrue([
+      for e in kubernetes_deployment_v1.switchyard.spec[0].template[0].spec[0].container[0].env :
+      contains(keys(kubernetes_config_map_v1.config[0].data), trimprefix(e.value, "@${kubernetes_deployment_v1.switchyard.spec[0].template[0].spec[0].container[0].volume_mount[0].mount_path}/"))
+      if contains(["SWITCHYARD_UPSTREAMS", "SWITCHYARD_PRICING"], e.name)
+    ])
+    error_message = "Each config variable must point at a file the ConfigMap holds, at the path it is mounted on."
+  }
+}
+
+run "gateway_keys_and_budgets_are_rendered" {
+  command = plan
+  variables {
+    accounts = {
+      require_key = true
+      keys        = [{ name = "plan-review", team = "platform", key_env = "PLAN_REVIEW_KEY" }]
+      budgets     = [{ key = "plan-review", limit_usd = 5, period = "24h", action = "reject", warn_at = 0.8 }]
+    }
+    external_secret = { enabled = true, keys = { PLAN_REVIEW_KEY = { remote_key = "staging/switchyard/gateway-keys" } } }
+  }
+  assert {
+    condition = kubernetes_config_map_v1.config[0].data["accounts.json"] == jsonencode({
+      require_key = true
+      keys        = [{ name = "plan-review", team = "platform", key_env = "PLAN_REVIEW_KEY" }]
+      budgets     = [{ key = "plan-review", limit_usd = 5, period = "24h", action = "reject", warn_at = 0.8 }]
+    })
+    error_message = "accounts must reach the gateway as given, with unset fields left out."
+  }
+}
+
+run "a_gateway_key_nobody_supplies_is_refused" {
+  command = plan
+  variables {
+    accounts = { keys = [{ name = "plan-review", team = "platform", key_env = "PLAN_REVIEW_KEY" }] }
+  }
+  expect_failures = [kubernetes_deployment_v1.switchyard]
+}
+
+run "an_enforced_budget_needs_every_upstream_priced" {
+  command = plan
+  variables {
+    upstreams = [{ name = "hosted", base_url = "https://llm.example.com/v1", model = "example-model" }]
+    accounts = {
+      require_key = true
+      keys        = [{ name = "plan-review", team = "platform", sha256 = "00000000000000000000000000000000000000000000000000000000000000aa" }]
+      budgets     = [{ team = "platform", limit_usd = 5, period = "month", action = "reject" }]
+    }
+  }
+  expect_failures = [kubernetes_deployment_v1.switchyard]
+}
+
+run "a_raw_key_does_not_pass_as_a_hash" {
+  command = plan
+  variables {
+    accounts = { keys = [{ name = "plan-review", team = "platform", sha256 = "not-a-hash" }] }
+  }
+  expect_failures = [var.accounts]
+}
+
 run "an_unpinned_image_is_refused" {
   command = plan
   variables {
@@ -158,7 +218,7 @@ run "every_dashboard_file_ships_and_follows_the_datasource" {
     grafana_datasource_uid = "platform-prometheus"
   }
   assert {
-    condition     = length(kubernetes_config_map_v1.dashboard) == length(fileset("./dashboards", "*.json")) && contains(keys(kubernetes_config_map_v1.dashboard), "switchyard.json")
+    condition     = length(kubernetes_config_map_v1.dashboard) == length(fileset("./dashboards", "*.json")) && length(setsubtract(["switchyard.json", "ai-spend.json"], keys(kubernetes_config_map_v1.dashboard))) == 0
     error_message = "Every file in dashboards/ must become a ConfigMap."
   }
   assert {
@@ -169,7 +229,7 @@ run "every_dashboard_file_ships_and_follows_the_datasource" {
     error_message = "Dashboards must be valid JSON, carry the sidecar label, and not point at the upstream compose stack's datasource."
   }
   assert {
-    condition     = strcontains(kubernetes_config_map_v1.dashboard["switchyard.json"].data["switchyard.json"], "\"platform-prometheus\"")
+    condition     = alltrue([for file, cm in kubernetes_config_map_v1.dashboard : strcontains(cm.data[file], "\"platform-prometheus\"")])
     error_message = "Dashboards must query the configured datasource uid."
   }
 }
