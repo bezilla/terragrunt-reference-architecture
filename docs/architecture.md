@@ -29,6 +29,8 @@ node credentials.
 
 ## Environments
 `staging` and `prod` are the same catalog units instantiated with different `values` (sizing, NAT
-strategy, deletion protection). `management` runs no workloads: its stack holds the CI OIDC provider
-and the IAM baseline, and — like every account — its own state bucket, bootstrapped alongside the
-stack rather than inside it. See [adding-an-environment](adding-an-environment.md).
+strategy, deletion protection), with two differences in shape: only prod has the edge tier, and only
+staging has the [Switchyard](adr/0013-switchyard-llm-gateway-on-eks.md) LLM gateway. `management`
+runs no workloads: its stack holds the CI OIDC provider and the IAM baseline, and — like every
+account — its own state bucket, bootstrapped alongside the stack rather than inside it. See
+[adding-an-environment](adding-an-environment.md).

@@ -7,8 +7,9 @@
   cluster with its node group, add-ons, namespaces and the OpenTelemetry collector layer, alongside
   Aurora, Redis and Datadog monitors, with an edge tier of Route53, ACM and CloudFront. The ACM
   certificate and the CloudFront and WAF distribution exist only in prod. Below, the differences
-  between the two workload accounts are listed: staging runs ten units on spot instances with no
-  edge tier, prod runs twelve on on-demand instances.</desc>
+  between the two workload accounts are listed: staging runs twelve units on spot instances with
+  no edge tier and with the Switchyard LLM gateway in its own namespace, prod runs twelve on
+  on-demand instances.</desc>
 
   <style>
     /* Shared portfolio palette. Colour carries meaning:
@@ -165,11 +166,11 @@
   <text class="sm" x="40" y="678">same modules · different values</text>
 
   <rect class="ext-f" x="352" y="642" width="382" height="128" rx="9"/>
-  <text class="bt" x="370" y="666">staging · 10 units</text>
+  <text class="bt" x="370" y="666">staging · 12 units</text>
   <text class="sm mono" x="370" y="690">m6i.large × 2 · SPOT</text>
   <text class="sm" x="370" y="710">interruptions are tolerable here</text>
-  <text class="sm" x="370" y="732">no acm-certificate</text>
-  <text class="sm" x="370" y="752">no cloudfront-waf</text>
+  <text class="sm" x="370" y="732">no acm-certificate · no cloudfront-waf</text>
+  <text class="sm t-own" x="370" y="752">+ switchyard · its namespace</text>
 
   <rect class="ext-f" x="758" y="642" width="382" height="128" rx="9"/>
   <text class="bt" x="776" y="666">prod · 12 units</text>

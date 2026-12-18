@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- `modules/switchyard` and a catalog unit that run [Switchyard](https://github.com/bezilla/switchyard),
+  an LLM gateway, on EKS: a hardened Deployment, provider keys by reference through External Secrets,
+  a Prometheus scrape config, and its Grafana dashboards as ConfigMaps. Instantiated in staging with
+  simulated providers only and a placeholder image that has to be replaced before an apply. See
+  ADR-0013.
+- A policy rule requiring the managed-by label on `kubernetes_manifest` resources, which the existing
+  Kubernetes label rule could not see.
+- The `k8s-namespace` catalog unit accepts optional `labels`.
+
 ### Changed
 - The `identity` job now allowlists commit trailers instead of matching commit messages
   against a name-based denylist. Only `Signed-off-by` carrying exactly
