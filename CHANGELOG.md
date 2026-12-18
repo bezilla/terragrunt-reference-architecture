@@ -29,7 +29,7 @@ All notable changes to this project are documented here. The format is based on
   behaviour.
 
 **History was not rewritten.** No force push, no retag. Both the old and the new job
-were run over all 66 commits reachable from `5bb36e9` first: old accepted 66 / rejected
+were run over all 66 commits reachable from `af7ae95` first: old accepted 66 / rejected
 0, new accepted 66 / rejected 0, disagreements 0.
 - The `state-backend` bootstrap moved out of the generated stacks into per-account unit directories
   at `live/<account>/<region>/bootstrap/state-backend`, with an explicit local backend pinned
